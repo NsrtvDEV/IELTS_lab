@@ -42,7 +42,8 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 echo "1/4 Туннель Cloudflare…"
-"$CLOUDFLARED" tunnel --no-autoupdate --url "http://localhost:$WEB_PORT" >"$LOG_DIR/tunnel.log" 2>&1 &
+# http2 (TCP) вместо QUIC (UDP): у многих провайдеров QUIC режется, и туннель то и дело отваливается
+"$CLOUDFLARED" tunnel --no-autoupdate --protocol http2 --url "http://localhost:$WEB_PORT" >"$LOG_DIR/tunnel.log" 2>&1 &
 pids+=($!)
 URL=""
 for _ in $(seq 60); do
