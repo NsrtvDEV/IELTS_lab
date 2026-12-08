@@ -4,22 +4,25 @@ A modern platform for IELTS preparation, practice, and progress tracking.
 
 This project built in fastapi+Django
 
-## Деплой на VPS (bandup.nsrtv.uz)
+## Деплой (bandup.nsrtv.uz)
 
-Сайт и API работают на `https://bandup.nsrtv.uz`, Django-админка — на `https://admin.bandup.nsrtv.uz`.
-HTTPS-сертификаты Caddy получает сам.
+Сайт и API — `https://bandup.nsrtv.uz`, Django-админка — `https://admin.bandup.nsrtv.uz/admin/`.
+Работает на сервере Oracle Cloud рядом с портфолио (nsrtv.uz): systemd-сервисы `bandup-api` (порт 8020)
+и `bandup-admin` (8021), общий PostgreSQL, nginx + certbot. Файлы — в [deploy/vps/](deploy/vps/).
 
-1. **DNS** (панель ahost.uz → домен nsrtv.uz → DNS-записи): две A-записи на IP сервера:
-   `bandup` → `<IP>` и `admin.bandup` → `<IP>`.
-2. **Сервер** (Ubuntu): установить Docker — `curl -fsSL https://get.docker.com | sh`. Открыть порты 80 и 443.
-3. **Код и настройки:**
-   ```bash
-   git clone <репозиторий> bandup && cd bandup
-   cp .env.production.example .env   # заполнить DB_PASSWORD, SECRET_KEY, ADMIN_SECRET_KEY, SMTP_*
-   docker compose up -d --build
-   ```
-4. **Администратор админки:** `docker compose exec admin python admin_panel/manage.py createsuperuser`
+Выкатить изменения с этого компьютера (сайт собирается здесь — на сервере 1 ГБ памяти):
 
-Обновление: `git pull && docker compose up -d --build`.
-Логи: `docker compose logs -f api`. Резервная копия БД:
-`docker compose exec db pg_dump -U bandup bandup > backup.sql`.
+```bash
+./scripts/deploy_vps.sh
+```
+
+Первый запуск сам настраивает сервер ([deploy/vps/setup.sh](deploy/vps/setup.sh)): база `bandup`,
+`.env` со случайными ключами, systemd, nginx, HTTPS. Настройки на сервере — `/home/ubuntu/bandup/.env`
+(после правки: `sudo systemctl restart bandup-api bandup-admin`).
+
+- администратор админки: `ssh ubuntu@161.33.155.164` → `cd bandup && .venv/bin/python admin_panel/manage.py createsuperuser`
+- логи: `journalctl -u bandup-api -f`
+- резервная копия БД: `sudo -u postgres pg_dump bandup > backup.sql`
+
+Для сервера помощнее есть вариант в Docker: `cp .env.production.example .env && docker compose up -d --build`
+([docker-compose.yml](docker-compose.yml), Caddy сам получает HTTPS).

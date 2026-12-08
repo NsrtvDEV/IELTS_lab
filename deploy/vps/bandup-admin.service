@@ -1,0 +1,15 @@
+# Django-админка BandUp. setup.sh копирует файл в /etc/systemd/system/.
+[Unit]
+Description=BandUp admin (Django)
+After=network.target postgresql.service
+
+[Service]
+User=ubuntu
+# из корня проекта — тот же MEDIA_ROOT, что у API (загрузка аудио в админке)
+WorkingDirectory=/home/ubuntu/bandup
+ExecStart=/home/ubuntu/bandup/.venv/bin/gunicorn --pythonpath admin_panel --bind 127.0.0.1:8021 --workers 1 --threads 4 config.wsgi:application
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
