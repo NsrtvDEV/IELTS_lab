@@ -1,0 +1,95 @@
+# Деплой на VPS: docker compose up -d --build   (настройки — в .env, см. .env.production.example)
+#
+#   web   — Caddy: HTTPS, сайт, прокси на api и admin (порты 80/443)
+#   api   — FastAPI; при старте применяет миграции Alembic
+#   admin — Django-админка (gunicorn)
+#   db    — PostgreSQL; данные в томе pgdata, загруженные файлы — в томе media
+
+x-backend: &backend
+  build: .
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    DB_HOST: db
+    DB_PORT: "5432"
+    # Caddy — доверенный прокси: лимиты на вход считаются по IP посетителя
+    TRUSTED_PROXIES: '["172.30.0.10"]'
+  volumes:
+    - media:/app/media
+  depends_on:
+    db:
+      condition: service_healthy
+  networks: [internal]
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+
+  api:
+    <<: *backend
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2"
+
+  admin:
+    <<: *backend
+    command: >
+      sh -c "python admin_panel/manage.py migrate --noinput &&
+             python admin_panel/manage.py collectstatic --noinput &&
+             gunicorn --pythonpath admin_panel --bind 0.0.0.0:8000 --workers 1 --threads 4 config.wsgi:application"
+    volumes:
+      - media:/app/media
+      - static:/app/admin_panel/staticfiles
+    depends_on:
+      api:
+        condition: service_started
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/web.Dockerfile
+      args:
+        VITE_ADMIN_URL: https://${ADMIN_DOMAIN}/admin/
+        VITE_TELEGRAM_URL: ${TELEGRAM_URL:-}
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - static:/srv/static:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [api, admin]
+    networks:
+      internal:
+        ipv4_address: 172.30.0.10
+
+networks:
+  internal:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  pgdata:
+  media:
+  static:
+  caddy_data:
+  caddy_config:

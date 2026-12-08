@@ -1,0 +1,48 @@
+# Домены приходят из .env (DOMAIN, ADMIN_DOMAIN) через docker-compose.yml.
+# HTTPS включается сам: Caddy получает и продлевает сертификаты, http:// перенаправляет на https://.
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# API и загруженные файлы — в FastAPI
+	@backend path /api/* /media/*
+	handle @backend {
+		request_body max_size 60MB
+		reverse_proxy api:8000
+	}
+
+	# всё остальное — собранный сайт; неизвестные пути отдаём index.html (маршруты React)
+	handle {
+		root * /srv/site
+		try_files {path} /index.html
+		file_server
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}
+
+{$ADMIN_DOMAIN} {
+	encode zstd gzip
+
+	handle_path /static/* {
+		root * /srv/static
+		file_server
+	}
+
+	handle {
+		request_body max_size 60MB
+		reverse_proxy admin:8000
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}
